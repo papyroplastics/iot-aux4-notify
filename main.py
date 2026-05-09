@@ -1,5 +1,4 @@
-from bleak import BleakClient, BleakScanner
-import random
+from bleak import BleakClient, BleakScanner, BleakGATTCharacteristic
 import asyncio
 
 # Variables definidas en el código de C del ejemplo
@@ -27,18 +26,23 @@ async def main():
                 print(f"  - characteristica \"{char.description}\" - {char.uuid}")
 
             print()
-        
-        # Guardar y leer un número random 10 veces
-        for _ in range(10):
-            data_i = random.randbytes(1)
-            await client.write_gatt_char(CHR_UUID, data_i)
-            print(f"Se escribió el número: {data_i[0]} ", end='')
 
-            data_f = await client.read_gatt_char(CHR_UUID)
+        def notify_callback(sender: BleakGATTCharacteristic, data: bytearray):
+            print(f"Notificación recibida: {int.from_bytes(data[:1])}")
 
-            print(f"y se obtuvo el número: {data_f[0]}")
-            await asyncio.sleep(0.5)
+        await client.write_gatt_char(CHR_UUID, int.to_bytes(5, length=1))
+        await asyncio.sleep(1)
 
+        await client.start_notify(CHR_UUID, notify_callback)
+        await asyncio.sleep(1)
+
+        await client.write_gatt_char(CHR_UUID, int.to_bytes(114, length=1))
+        await asyncio.sleep(1)
+
+        await client.write_gatt_char(CHR_UUID, int.to_bytes(78, length=1))
+        await asyncio.sleep(1)
+
+        await client.stop_notify(CHR_UUID)
 
 
 asyncio.run(main())

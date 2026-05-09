@@ -84,7 +84,7 @@ struct ble_gatt_svc_def gatt_svcs[] = {
       {
         .uuid = &store_chr_uuid.u,
         .access_cb = chr_access,
-        .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_READ,
+        .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_READ | BLE_GATT_CHR_F_NOTIFY,
         .val_handle = &store_char_attr_handle,
       },
       {0}
@@ -99,6 +99,10 @@ void on_stack_reset(int reason) {
 
 void start_adv(void);
 
+uint8_t notify_status = 0;
+uint16_t notify_attr = 0;
+uint16_t notify_conn = 0;
+
 int connection_event_handler(struct ble_gap_event *event, void *arg) {
   if (event->type == BLE_GAP_EVENT_CONNECT) {
     printf("Conectado con cliente %d con estado %d\n", event->connect.conn_handle, event->connect.status);
@@ -106,9 +110,38 @@ int connection_event_handler(struct ble_gap_event *event, void *arg) {
   } else if (event->type == BLE_GAP_EVENT_DISCONNECT) {
     printf("Desconectado de cliente %d por motivo %d\n", event->disconnect.conn.conn_handle, event->disconnect.reason);
     start_adv();
+
+  } else if (event->type == BLE_GAP_EVENT_SUBSCRIBE) {
+    printf("Suscripción de cliente %d actualizada  a %d\n", event->subscribe.conn_handle, event->subscribe.cur_notify);
+
+    notify_status = event->subscribe.cur_notify;
+
+    if (notify_status) {
+      notify_attr = event->subscribe.attr_handle;
+      notify_conn = event->subscribe.conn_handle;
+    } else {
+      notify_attr = 0;
+      notify_conn = 0;
+    }
   }
 
   return 0;
+}
+
+void notifier_task() {
+  for (;;) {
+    vTaskDelay(100 / portTICK_PERIOD_MS);
+
+    if (notify_status) {
+      int err = ble_gatts_notify(notify_conn, notify_attr);
+      if (err) {
+        printf("Error enviando notificacion de atributo %d a cliente %d\n", notify_attr, notify_conn);
+        continue;
+      }
+
+      printf("Notificación enviada de atributo %d a cliente %d\n", notify_attr, notify_conn);
+    }
+  }
 }
 
 void start_adv(void) {
@@ -174,6 +207,8 @@ void app_main(void) {
   ble_hs_cfg.reset_cb = on_stack_reset;
   ble_hs_cfg.sync_cb = on_stack_sync;
   ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
+
+  xTaskCreate(notifier_task, "Notifier", 4096, NULL, 5, NULL);
 
   printf("Nimble comenzado\n");
   nimble_port_run();
